@@ -133,7 +133,9 @@ struct MenuBarPopoverView: View {
     }
 
     private var statusFooter: some View {
-        let capability = appState.inspection.capability
+        // Runtime probe, bukan hasil scan EFI: ESP tidak perlu di-mount untuk
+        // mengetahui apakah ThinkVPC tersedia.
+        let capability = appState.runtimeCapability
         let ok = capability.status == .available
         return HStack(alignment: .top, spacing: 6) {
             Image(systemName: ok ? "checkmark.circle.fill" : "info.circle.fill")

@@ -256,14 +256,14 @@ private struct ThresholdCard: View {
     }
 }
 
-/// Mengamati `AppState` (hasil inspeksi EFI) di view sendiri supaya kartu
-/// threshold tidak ikut render ulang saat scan EFI selesai, dan sebaliknya.
+/// Mengamati `AppState` di view sendiri supaya kartu threshold tidak ikut
+/// render ulang saat scan EFI selesai, dan sebaliknya.
 private struct CapabilityBanner: View {
     @EnvironmentObject private var appState: AppState
 
     var body: some View {
+        let capability = appState.runtimeCapability
         let inspection = appState.inspection
-        let capability = inspection.capability
         let ok = capability.status == .available
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
@@ -280,10 +280,10 @@ private struct CapabilityBanner: View {
             }
             DisclosureGroup("Detail teknis") {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Pemeriksaan EFI berjalan otomatis di belakang layar. File hanya dibaca, tidak diubah.")
+                    Text("Probe runtime (IORegistry) berjalan otomatis; EFI hanya untuk audit tambahan dan tidak wajib di-mount.")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
-                    Text("Adapter: \(capability.adapterID) · \(capability.displayName)")
+                    Text("Adapter runtime: \(capability.adapterID) · \(capability.displayName)")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     ForEach(Array(capability.reasons.enumerated()), id: \.offset) { _, reason in
@@ -292,8 +292,18 @@ private struct CapabilityBanner: View {
                     ForEach(Array(capability.evidence.enumerated()), id: \.offset) { _, item in
                         Text("• \(item)").font(.caption2).foregroundStyle(.tertiary)
                     }
-                    if !inspection.files.isEmpty {
-                        Text("File ACPI: \(inspection.files.map(\.name).joined(separator: ", "))")
+                    if inspection.efiRoot != nil {
+                        Divider().padding(.vertical, 2)
+                        Text("Audit EFI: \(inspection.capability.humanTitle)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        if !inspection.files.isEmpty {
+                            Text("File ACPI: \(inspection.files.map(\.name).joined(separator: ", "))")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+                    } else {
+                        Text("Audit EFI opsional: pilih atau mount EFI di Preferences.")
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
                     }

@@ -4,6 +4,11 @@ struct PreferencesView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var preferences: PreferencesStore
 
+    @State private var efiPartitions: [EFIMountService.Partition] = []
+    @State private var efiMountMessage: String?
+    @State private var efiMountMessageIsError = false
+    @State private var isMountingEFI = false
+
     // TIDAK menyimpan/mengamati snapshot telemetri di sini. Live preview
     // dipindah ke subview tersendiri yang mengamati TelemetryStore, supaya
     // polling 2 detik tidak merender ulang seluruh halaman Preferences
@@ -275,7 +280,7 @@ struct PreferencesView: View {
                     SectionHeader(
                         title: "Lokasi EFI",
                         systemImage: "folder.badge.gearshape",
-                        subtitle: "Dipakai untuk pemeriksaan otomatis. File hanya dibaca, tidak diubah."
+                        subtitle: "Audit ACPI opsional. ESP di-mount read-only; file tidak pernah diubah."
                     )
                     HStack {
                         TextField("Otomatis (/Volumes/EFI/EFI)", text: efiPathBinding)
@@ -285,8 +290,32 @@ struct PreferencesView: View {
                                 preferences.efiFolderPath = url.path
                             }
                         }
+                        Menu {
+                            if efiPartitions.isEmpty {
+                                Button("Scan partisi EFI") { loadEFIPartitions() }
+                            } else {
+                                ForEach(efiPartitions) { partition in
+                                    Button(partition.displayName) { mountEFI(partition) }
+                                }
+                                Divider()
+                                Button("Scan ulang") { loadEFIPartitions() }
+                            }
+                        } label: {
+                            Label("Mount EFI", systemImage: "externaldrive.badge.checkmark")
+                        }
+                        .disabled(isMountingEFI)
                         Button("Periksa") { appState.scanEFI() }
                             .buttonStyle(.borderless)
+                    }
+                    .onAppear { if efiPartitions.isEmpty { loadEFIPartitions() } }
+                    if let efiMountMessage {
+                        Text(efiMountMessage)
+                            .font(.caption2)
+                            .foregroundStyle(efiMountMessageIsError ? .red : .green)
+                    } else {
+                        Text("ESP tersembunyi dari Finder itu normal. “Mount EFI” memasangnya read-only lewat izin administrator.")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
                     }
                     if let root = appState.inspection.efiRoot {
                         Text("Terdeteksi: \(root.path)")
@@ -330,6 +359,56 @@ struct PreferencesView: View {
                     appState.scanEFI()
                 }
                 .buttonStyle(.bordered)
+            }
+        }
+    }
+
+    // MARK: - EFI mount (read-only)
+
+    private func loadEFIPartitions() {
+        Task.detached(priority: .utility) {
+            do {
+                let partitions = try EFIMountService.listPartitions()
+                await MainActor.run {
+                    efiPartitions = partitions
+                    if partitions.isEmpty {
+                        efiMountMessage = "Tidak ada partisi EFI ditemukan."
+                        efiMountMessageIsError = true
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    efiMountMessage = error.localizedDescription
+                    efiMountMessageIsError = true
+                }
+            }
+        }
+    }
+
+    private func mountEFI(_ partition: EFIMountService.Partition) {
+        guard !isMountingEFI else { return }
+        isMountingEFI = true
+        efiMountMessage = "Meminta izin administrator untuk mount read-only \(partition.deviceIdentifier)…"
+        efiMountMessageIsError = false
+        Task.detached(priority: .utility) {
+            do {
+                let mountPoint = try EFIMountService.mountReadOnly(partition)
+                await MainActor.run {
+                    isMountingEFI = false
+                    efiMountMessage = "EFI \(partition.deviceIdentifier) ter-mount read-only di \(mountPoint)."
+                    efiMountMessageIsError = false
+                    let efiRoot = (mountPoint as NSString).appendingPathComponent("EFI")
+                    preferences.efiFolderPath = FileManager.default.fileExists(atPath: efiRoot)
+                        ? efiRoot : mountPoint
+                    appState.scanEFI()
+                    loadEFIPartitions()
+                }
+            } catch {
+                await MainActor.run {
+                    isMountingEFI = false
+                    efiMountMessage = error.localizedDescription
+                    efiMountMessageIsError = true
+                }
             }
         }
     }

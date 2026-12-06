@@ -13,6 +13,10 @@ final class AppState: ObservableObject {
     let thresholds: ThresholdController
 
     @Published private(set) var inspection = EFIInspection()
+    /// Probe runtime (IORegistry) yang tidak bergantung pada EFI. Dipakai UI
+    /// threshold supaya status "Batas cas" tetap benar walau ESP tidak
+    /// di-mount atau path EFI belum dipilih.
+    @Published private(set) var runtimeCapability = ThresholdCapability()
     @Published private(set) var isScanning = false
     @Published var selectedTab: Int = 0
 
@@ -39,6 +43,7 @@ final class AppState: ObservableObject {
             name: .powerSourceDidChange, object: nil
         )
 
+        runtimeCapability = ACPIInspector.runtimeCapability()
         restartPolling()
         startThresholdSync()
 
@@ -94,6 +99,7 @@ final class AppState: ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.inspection = result
+                self.runtimeCapability = ACPIInspector.runtimeCapability()
                 self.isScanning = false
                 if let root = result.efiRoot, self.preferences.efiFolderPath.isEmpty {
                     self.lastScannedPath = root.path

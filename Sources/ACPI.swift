@@ -144,11 +144,11 @@ struct ThresholdCapability {
         case .available:
             return "YogaSMC sudah aktif. Tombol Apply akan memakai jalur ini."
         case .restricted:
-            return "Status baterai terbaca, tapi belum ada jalur resmi untuk mengatur batas cas."
+            return "Jalur tulis belum tersedia. Aktifkan YogaSMC/ThinkVPC saat boot, atau pakai helper eksternal."
         case .unavailable:
             return "Perangkat pendukung tidak ditemukan di mesin ini."
         case .unknown:
-            return "Pemeriksaan EFI berjalan otomatis. Bila tetap tidak terdeteksi, siapkan helper di Preferences."
+            return "Probe runtime belum menemukan antarmuka baterai. Pilih adapter atau helper di Preferences."
         }
     }
 }

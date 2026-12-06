@@ -18,12 +18,11 @@ enum ACPIInspector {
 
     static func inspect(savedEFIPath: String?) -> EFIInspection {
         var result = EFIInspection()
+        // Probe runtime adalah sumber kebenaran untuk threshold. EFI hanya
+        // menambah bukti audit; tanpa EFI pun ThinkVPC tetap bisa terdeteksi.
+        result.capability = runtimeCapability()
         guard let root = EFIDetector.detectRoot(savedPath: savedEFIPath) else {
-            result.diagnostics.append("EFI folder not found. Use “Choose…” in the Inspector tab to select one (e.g. /Volumes/EFI/EFI).")
-            result.capability = ThresholdCapability(
-                adapterID: "none", displayName: "No EFI folder", status: .unknown,
-                reasons: ["Select an EFI folder to assess threshold interfaces."]
-            )
+            result.diagnostics.append("EFI folder not found. Threshold tetap memakai probe runtime; pilih EFI hanya untuk audit ACPI (e.g. /Volumes/EFI/EFI).")
             return result
         }
         result.efiRoot = root
@@ -127,6 +126,31 @@ enum ACPIInspector {
     }
 
     // MARK: - Runtime write capability assessment
+
+    /// Probe runtime murni (IORegistry), tanpa membaca EFI. Ini sumber
+    /// kebenaran untuk UI threshold: status "Batas cas" tidak boleh
+    /// bergantung pada path EFI yang dipilih atau di-mount.
+    static func runtimeCapability() -> ThresholdCapability {
+        if YogaSMCBridge.isThinkVPCAvailable() {
+            return ThresholdCapability(
+                adapterID: "thinkVPC", displayName: "YogaSMC / ThinkVPC",
+                status: .available, canRead: true, canWrite: true,
+                reasons: ["ThinkVPC aktif di IORegistry. Tulis via setCMstart/setCMstop → ACPI BCCS/BCSS; opsional WE1B + RE1B."],
+                evidence: ["Probe runtime: service ThinkVPC ditemukan."],
+                requiredPrivileges: "Akses IOKit ke service ThinkVPC (app tidak disandbox)."
+            )
+        }
+        return ThresholdCapability(
+            adapterID: "externalHelper", displayName: "External helper diperlukan",
+            status: .restricted, canRead: false, canWrite: false,
+            reasons: [
+                "ThinkVPC (YogaSMC) tidak ditemukan di IORegistry.",
+                "Batas cas butuh YogaSMC + SSDT BCCS/BCSS yang dimuat saat boot, atau helper eksternal.",
+            ],
+            evidence: ["Probe runtime: service ThinkVPC tidak ditemukan."],
+            requiredPrivileges: "Helper dengan hak akses sesuai perangkat."
+        )
+    }
 
     private static func assessCapability(
         kexts: [KextStatus], files: [ACPIFileInfo], diagnostics: inout [String]
