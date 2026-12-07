@@ -104,8 +104,28 @@ final class YogaSMCBridge {
         #endif
     }
 
-    /// Data mentah `BAT_PRIMARY` untuk diagnostik saja. Pemetaan BCTG vs BCSG
-    /// tidak bisa dipastikan hanya dari binary, jadi tidak dipakai sebagai UI.
+    /// Pasangan BCTG (start) / BCSG (stop) dari `BAT_PRIMARY` atau
+    /// `BAT_SECONDARY`. Byte rendah adalah persen; byte tinggi berisi flag.
+    /// Dipakai untuk verifikasi read-back setelah menulis, seperti
+    /// `REFRENSI/batterythreshold.cpp`.
+    func batteryThresholds(property: String) -> (start: Int, stop: Int)? {
+        #if canImport(IOKit)
+        guard let service = try? copyThinkVPC() else { return nil }
+        defer { IOObjectRelease(service) }
+        guard let raw = IORegistryEntryCreateCFProperty(
+            service, property as CFString, kCFAllocatorDefault, 0
+        ) else { return nil }
+        guard let dict = raw.takeRetainedValue() as? NSDictionary,
+              let start = (dict["BCTG"] as? NSNumber)?.intValue,
+              let stop = (dict["BCSG"] as? NSNumber)?.intValue else { return nil }
+        return (start & 0xFF, stop & 0xFF)
+        #else
+        return nil
+        #endif
+    }
+
+    /// Data mentah `BAT_PRIMARY` untuk diagnostik. Pemetaan BCTG vs BCSG
+    /// dipakai untuk verifikasi read-back, bukan sebagai sumber nilai UI.
     func rawBatteryStatus() -> [String: Int]? {
         #if canImport(IOKit)
         guard let service = try? copyThinkVPC() else { return nil }

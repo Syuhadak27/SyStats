@@ -51,8 +51,9 @@ struct ThinkVPCAdapter: ThresholdAdapting {
     let detail = "ACPI BCCS/BCSS via ThinkVPC · opsional EC langsung (WE1B + RE1B read-back)"
 
     func read() async -> ThresholdConfiguration? {
-        // Nilai BCTG/BCSG mentah tidak dipakai sebagai UI: pasangan start/stop
-        // belum bisa dipastikan dari binary kext. Lihat statusDescription().
+        // BCTG/BCSG dipakai untuk verifikasi read-back setelah menulis
+        // (lihat write). Belum dipakai sebagai sumber nilai UI karena adapter
+        // tidak tahu indeks baterai yang sedang dipilih tanpa konteks.
         nil
     }
 
@@ -61,7 +62,7 @@ struct ThinkVPCAdapter: ThresholdAdapting {
             return "BAT_PRIMARY belum bisa dibaca dari ThinkVPC."
         }
         let text = raw.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
-        return "BAT_PRIMARY (diagnostik): \(text). Byte rendah = persentase, byte tinggi = flag; pemetaan BCTG/BCSG belum diverifikasi — UI tetap menampilkan nilai yang diinginkan."
+        return "BAT_PRIMARY (diagnostik): \(text). Byte rendah = persentase, byte tinggi = flag; BCTG/BCSG dipakai untuk verifikasi read-back setelah menulis, bukan sebagai sumber nilai UI."
     }
 
     func write(start: Int, stop: Int, context: ThresholdWriteContext) async -> ThresholdOperationResult {
@@ -99,28 +100,80 @@ struct ThinkVPCAdapter: ThresholdAdapting {
             )
         }
 
-        var verified = false
+        var directVerified = false
         if context.ecDirectEnabled {
             let direct = applyDirectEC(
                 start: start, stop: stop, enabled: enabled, context: context,
                 details: &details
             )
-            verified = direct.verified
+            directVerified = direct.verified
             if !direct.attempted {
                 details.append("Direct EC aktif tetapi offset Start/Stop belum diisi — tidak ada byte EC yang ditulis.")
             }
         } else {
-            details.append("Direct EC (WE1B) nonaktif. Perubahan lewat SMI firmware BCCS/BCSS; verifikasi byte EC tidak tersedia.")
+            details.append("Direct EC (WE1B) nonaktif. Verifikasi memakai read-back BCTG/BCSG dari ThinkVPC.")
         }
+
+        // Verifikasi read-back seperti REFRENSI/batterythreshold.cpp: baca
+        // BCTG/BCSG, ambil byte rendah, lalu bandingkan dengan nilai yang
+        // dikirim. 0 pada stop berarti 100% (tidak dibatasi).
+        let expectedStart = enabled ? start : 0
+        let expectedStop = enabled ? ysmcStop : 0
+        func normalisedStop(_ value: Int) -> Int { value == 0 ? 100 : value }
+
+        let verifyTargets: [(label: String, property: String)]
+        switch battery {
+        case 2: verifyTargets = [("Battery 2", "BAT_SECONDARY")]
+        case 0: verifyTargets = [("Battery 1", "BAT_PRIMARY"), ("Battery 2", "BAT_SECONDARY")]
+        default: verifyTargets = [("Battery 1", "BAT_PRIMARY")]
+        }
+
+        var readbackChecked = false
+        var readbackMatched = true
+        for target in verifyTargets {
+            guard let read = YogaSMCBridge.shared.batteryThresholds(property: target.property) else {
+                if battery == 0 && target.property == "BAT_SECONDARY" {
+                    details.append("\(target.property): tidak tersedia (baterai kedua tidak terpasang) — dilewati.")
+                } else {
+                    details.append("\(target.property): BCTG/BCSG tidak bisa dibaca; hasil tulis belum terverifikasi.")
+                }
+                continue
+            }
+            readbackChecked = true
+            let readStop = normalisedStop(read.stop)
+            let wantStop = normalisedStop(expectedStop)
+            let matches = read.start == expectedStart && readStop == wantStop
+            details.append(String(
+                format: "Read-back %@ %@: BCTG=%d%% BCSG=%d%% (harapan %d%%/%d%%)%@",
+                target.label, target.property, read.start, readStop,
+                expectedStart, wantStop, matches ? "" : " [MISMATCH]"
+            ))
+            if !matches { readbackMatched = false }
+        }
+        let readbackVerified = readbackChecked && readbackMatched
 
         if let raw = YogaSMCBridge.shared.rawBatteryStatus() {
-            details.append("BAT_PRIMARY: \(raw.map { "\($0.key)=\($0.value)" }.joined(separator: " ")) (diagnostik saja).")
+            details.append("BAT_PRIMARY: \(raw.map { "\($0.key)=\($0.value)" }.joined(separator: " ")) (diagnostik).")
         }
 
+        // Tidak cocok = gagal, sama seperti CLI referensi. Tidak terbaca =
+        // tulis tetap dianggap berhasil tetapi jujur dilaporkan belum terverifikasi.
+        if readbackChecked && !readbackMatched {
+            return ThresholdOperationResult(
+                success: false,
+                verified: false,
+                message: "Threshold dikirim, tetapi verifikasi BCTG/BCSG tidak cocok.",
+                details: details
+            )
+        }
+
+        let verified = readbackVerified || directVerified
         return ThresholdOperationResult(
             success: true,
             verified: verified,
-            message: verified ? "Threshold diterapkan dan terverifikasi di EC." : "Threshold diterapkan ke ThinkVPC (belum terverifikasi di EC).",
+            message: verified
+                ? "Threshold diterapkan dan terverifikasi."
+                : "Threshold diterapkan ke ThinkVPC (belum terverifikasi).",
             details: details
         )
     }
