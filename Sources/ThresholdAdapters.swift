@@ -1,18 +1,43 @@
 import Foundation
 
+/// Snapshot `Sendable` dari preferensi yang dibutuhkan adapter. Dibuat di main
+/// actor lalu dioper ke pekerjaan background, supaya `PreferencesStore`
+/// (ObservableObject) tidak pernah dibaca dari thread lain saat menulis
+/// hardware.
+struct ThresholdWriteContext: Sendable {
+    var thresholdEnabled: Bool
+    var batteryIndex: Int
+    var ecDirectEnabled: Bool
+    var ecStartOffset: Int
+    var ecStopOffset: Int
+    var ecInhibitOffset: Int
+    var helperCommandPath: String
+
+    @MainActor
+    init(preferences: PreferencesStore) {
+        thresholdEnabled = preferences.thresholdEnabled
+        batteryIndex = preferences.batteryIndex
+        ecDirectEnabled = preferences.ecDirectEnabled
+        ecStartOffset = preferences.ecStartOffset
+        ecStopOffset = preferences.ecStopOffset
+        ecInhibitOffset = preferences.ecInhibitOffset
+        helperCommandPath = preferences.helperCommandPath
+    }
+}
+
 /// Modular write adapters. Setiap adapter jujur tentang apa yang benar-benar
 /// bisa dilakukan; kegagalan tidak pernah dilaporkan sebagai sukses.
 protocol ThresholdAdapting {
     var id: String { get }
     var displayName: String { get }
     var detail: String { get }
-    func read(preferences: PreferencesStore) async -> ThresholdConfiguration?
-    func write(start: Int, stop: Int, preferences: PreferencesStore) async -> ThresholdOperationResult
-    func statusDescription(preferences: PreferencesStore) async -> String?
+    func read() async -> ThresholdConfiguration?
+    func write(start: Int, stop: Int, context: ThresholdWriteContext) async -> ThresholdOperationResult
+    func statusDescription() async -> String?
 }
 
 extension ThresholdAdapting {
-    func statusDescription(preferences: PreferencesStore) async -> String? { nil }
+    func statusDescription() async -> String? { nil }
 }
 
 // MARK: - YogaSMC / ThinkVPC (jalur utama, sesuai repo referensi)
@@ -25,13 +50,13 @@ struct ThinkVPCAdapter: ThresholdAdapting {
     let displayName = "YogaSMC / ThinkVPC"
     let detail = "ACPI BCCS/BCSS via ThinkVPC · opsional EC langsung (WE1B + RE1B read-back)"
 
-    func read(preferences: PreferencesStore) async -> ThresholdConfiguration? {
+    func read() async -> ThresholdConfiguration? {
         // Nilai BCTG/BCSG mentah tidak dipakai sebagai UI: pasangan start/stop
         // belum bisa dipastikan dari binary kext. Lihat statusDescription().
         nil
     }
 
-    func statusDescription(preferences: PreferencesStore) async -> String? {
+    func statusDescription() async -> String? {
         guard let raw = YogaSMCBridge.shared.rawBatteryStatus() else {
             return "BAT_PRIMARY belum bisa dibaca dari ThinkVPC."
         }
@@ -39,12 +64,12 @@ struct ThinkVPCAdapter: ThresholdAdapting {
         return "BAT_PRIMARY (diagnostik): \(text). Byte rendah = persentase, byte tinggi = flag; pemetaan BCTG/BCSG belum diverifikasi — UI tetap menampilkan nilai yang diinginkan."
     }
 
-    func write(start: Int, stop: Int, preferences: PreferencesStore) async -> ThresholdOperationResult {
+    func write(start: Int, stop: Int, context: ThresholdWriteContext) async -> ThresholdOperationResult {
         if let validation = ThresholdValidation.message(start: start, stop: stop) {
             return ThresholdOperationResult(success: false, message: validation)
         }
-        let enabled = preferences.thresholdEnabled
-        let battery = min(max(preferences.batteryIndex, 0), 2)
+        let enabled = context.thresholdEnabled
+        let battery = min(max(context.batteryIndex, 0), 2)
         // YogaSMCPane mengirim 0 untuk stop 100%.
         let ysmcStop = stop >= 100 ? 0 : stop
         var props: [String: Any] = [
@@ -75,9 +100,9 @@ struct ThinkVPCAdapter: ThresholdAdapting {
         }
 
         var verified = false
-        if preferences.ecDirectEnabled {
+        if context.ecDirectEnabled {
             let direct = applyDirectEC(
-                start: start, stop: stop, enabled: enabled, preferences: preferences,
+                start: start, stop: stop, enabled: enabled, context: context,
                 details: &details
             )
             verified = direct.verified
@@ -102,13 +127,13 @@ struct ThinkVPCAdapter: ThresholdAdapting {
 
     private func applyDirectEC(
         start: Int, stop: Int, enabled: Bool,
-        preferences: PreferencesStore, details: inout [String]
+        context: ThresholdWriteContext, details: inout [String]
     ) -> (attempted: Bool, verified: Bool) {
         func valid(_ value: Int) -> UInt8? {
             (1...0x99).contains(value) ? UInt8(value) : nil
         }
-        guard let startOffset = valid(preferences.ecStartOffset),
-              let stopOffset = valid(preferences.ecStopOffset) else {
+        guard let startOffset = valid(context.ecStartOffset),
+              let stopOffset = valid(context.ecStopOffset) else {
             return (false, false)
         }
 
@@ -140,7 +165,7 @@ struct ThinkVPCAdapter: ThresholdAdapting {
         let startOK = writeIfNeeded(startOffset, desiredStart, "start")
         let stopOK = writeIfNeeded(stopOffset, desiredStop, "stop")
         var inhibitOK = true
-        if let inhibit = valid(preferences.ecInhibitOffset) {
+        if let inhibit = valid(context.ecInhibitOffset) {
             inhibitOK = writeIfNeeded(inhibit, 0, "inhibit")
         }
         return (true, startOK && stopOK && inhibitOK)
@@ -156,9 +181,9 @@ struct VirtualSMCAdapter: ThresholdAdapting {
     let displayName = "VirtualSMC (read-only)"
     let detail = "Hanya status baterai. Tidak ada jalur BCCS/BCSS tanpa YogaSMC."
 
-    func read(preferences: PreferencesStore) async -> ThresholdConfiguration? { nil }
+    func read() async -> ThresholdConfiguration? { nil }
 
-    func write(start: Int, stop: Int, preferences: PreferencesStore) async -> ThresholdOperationResult {
+    func write(start: Int, stop: Int, context: ThresholdWriteContext) async -> ThresholdOperationResult {
         ThresholdOperationResult(
             success: false,
             message: "VirtualSMC tidak memiliki jalur tulis threshold.",
@@ -179,13 +204,13 @@ struct ExternalHelperAdapter: ThresholdAdapting {
     let displayName = "External helper"
     let detail = "Menjalankan: <path> <start%> <stop%>"
 
-    func read(preferences: PreferencesStore) async -> ThresholdConfiguration? { nil }
+    func read() async -> ThresholdConfiguration? { nil }
 
-    func write(start: Int, stop: Int, preferences: PreferencesStore) async -> ThresholdOperationResult {
+    func write(start: Int, stop: Int, context: ThresholdWriteContext) async -> ThresholdOperationResult {
         if let message = ThresholdValidation.message(start: start, stop: stop) {
             return ThresholdOperationResult(success: false, message: message)
         }
-        let path = (preferences.helperCommandPath as NSString).expandingTildeInPath
+        let path = (context.helperCommandPath as NSString).expandingTildeInPath
         guard !path.isEmpty else {
             return ThresholdOperationResult(
                 success: false,
@@ -201,20 +226,19 @@ struct ExternalHelperAdapter: ThresholdAdapting {
             )
         }
         return await Task.detached(priority: .utility) { () -> ThresholdOperationResult in
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: path)
-            process.arguments = [String(start), String(stop)]
-            let stdout = Pipe()
-            let stderr = Pipe()
-            process.standardOutput = stdout
-            process.standardError = stderr
             do {
-                try process.run()
-                process.waitUntilExit()
-                let out = String(data: stdout.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-                let err = String(data: stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-                let succeeded = process.terminationStatus == 0
-                var details = ["Exit status: \(process.terminationStatus)"]
+                let outcome = try HelperProcessRunner.run(
+                    path: path,
+                    arguments: [String(start), String(stop)],
+                    timeout: 60
+                )
+                let out = String(data: outcome.stdout, encoding: .utf8) ?? ""
+                let err = String(data: outcome.stderr, encoding: .utf8) ?? ""
+                let succeeded = !outcome.timedOut && outcome.status == 0
+                var details = ["Exit status: \(outcome.status)"]
+                if outcome.timedOut {
+                    details.append("Helper dihentikan setelah timeout \(Int(outcome.timeout)) detik.")
+                }
                 if !out.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     details.append("stdout: \(out.trimmingCharacters(in: .whitespacesAndNewlines))")
                 }
@@ -223,7 +247,9 @@ struct ExternalHelperAdapter: ThresholdAdapting {
                 }
                 return ThresholdOperationResult(
                     success: succeeded,
-                    message: succeeded ? "Helper melaporkan sukses." : "Helper gagal — lihat detail.",
+                    message: outcome.timedOut
+                        ? "Helper timeout."
+                        : (succeeded ? "Helper melaporkan sukses." : "Helper gagal — lihat detail."),
                     details: details
                 )
             } catch {
@@ -234,5 +260,81 @@ struct ExternalHelperAdapter: ThresholdAdapting {
                 )
             }
         }.value
+    }
+}
+
+/// Menjalankan helper secara sinkron (dipanggil dari `Task.detached`) dengan
+/// drain pipe dan timeout.
+private enum HelperProcessRunner {
+    struct Outcome {
+        var status: Int32
+        var stdout: Data
+        var stderr: Data
+        var timedOut: Bool
+        var timeout: TimeInterval
+    }
+
+    static func run(path: String, arguments: [String], timeout: TimeInterval) throws -> Outcome {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = arguments
+        let stdout = Pipe()
+        let stderr = Pipe()
+        process.standardOutput = stdout
+        process.standardError = stderr
+        try process.run()
+
+        // Drain kedua pipe sambil proses berjalan. Membaca setelah
+        // waitUntilExit() bisa deadlock bila output > buffer pipe.
+        let outBox = HelperOutputBox()
+        let errBox = HelperOutputBox()
+        let group = DispatchGroup()
+        group.enter()
+        DispatchQueue.global(qos: .utility).async {
+            outBox.append(stdout.fileHandleForReading.readDataToEndOfFile())
+            group.leave()
+        }
+        group.enter()
+        DispatchQueue.global(qos: .utility).async {
+            errBox.append(stderr.fileHandleForReading.readDataToEndOfFile())
+            group.leave()
+        }
+
+        var timedOut = false
+        if group.wait(timeout: .now() + timeout) == .timedOut {
+            timedOut = true
+            process.terminate()
+        }
+        process.waitUntilExit()
+        if timedOut {
+            // Beri pembaca pipe kesempatan menyelesaikan sisa output.
+            _ = group.wait(timeout: .now() + 5)
+        }
+
+        return Outcome(
+            status: process.terminationStatus,
+            stdout: outBox.value,
+            stderr: errBox.value,
+            timedOut: timedOut,
+            timeout: timeout
+        )
+    }
+}
+
+/// Penampung data dari thread pembaca pipe.
+private final class HelperOutputBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage = Data()
+
+    func append(_ data: Data) {
+        lock.lock()
+        defer { lock.unlock() }
+        storage.append(data)
+    }
+
+    var value: Data {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage
     }
 }

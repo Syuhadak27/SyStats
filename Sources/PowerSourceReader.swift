@@ -92,56 +92,61 @@ enum PowerSourceReader {
 
         // Kandidat SMC tambahan (VirtualSMC / SMCBatteryManager / YogaSMC).
         // Key yang TIDAK ada di SMC hanya menghasilkan nil, tanpa efek samping.
+        // Range mentah sengaja lebar: beberapa key melaporkan mV/mA, dan
+        // normalisasi dilakukan SETELAH range check (dulu cabang /1000 tidak
+        // pernah tercapai karena range 1...60 sudah menolak nilai mV).
         if sample.source == .ac {
-            if sample.electrical.voltage == nil,
-               let hit = SMCReader.shared.firstPlausibleNumber(for: ["VDCR", "VDDR", "B0AV", "DG0R", "BG0R"], in: 1...60) {
-                let volts = hit.value > 100 ? hit.value / 1000.0 : hit.value
-                if volts < 60 {
+            // Saat AC, nilai charger/adapter diprioritaskan di atas V/A baterai
+            // dari IOPowerSources/AppleSmartBattery.
+            for key in ["VDCR", "DG0R", "BG0R", "B0AV", "VDDR"] {
+                if let raw = SMCReader.shared.plausibleNumber(for: key, in: 1...60_000),
+                   let volts = normalisedVoltage(raw) {
                     sample.electrical.voltage = volts
-                    sample.electrical.voltageSource = "SMC \(hit.key)"
+                    sample.electrical.voltageSource = "SMC \(key)"
+                    break
                 }
             }
-            if sample.electrical.current == nil,
-               let hit = SMCReader.shared.firstPlausibleNumber(for: ["IDCR", "IB0R", "IB1R", "ID0R", "B0AC"], in: 0.001...20) {
-                let amps = hit.value > 20 ? hit.value / 1000.0 : hit.value
-                if amps < 20 {
+            for key in ["IDCR", "IB0R", "IB1R", "ID0R", "B0AC"] {
+                if let raw = SMCReader.shared.plausibleNumber(for: key, in: 0.001...20_000),
+                   let amps = normalisedCurrent(raw) {
                     sample.electrical.current = amps
-                    sample.electrical.currentSource = "SMC \(hit.key)"
+                    sample.electrical.currentSource = "SMC \(key)"
+                    break
                 }
             }
         } else if sample.source == .battery, sample.electrical.voltage == nil {
-            if let hit = SMCReader.shared.firstPlausibleNumber(for: ["VDDR", "B0AV"], in: 1...60) {
-                let volts = hit.value > 100 ? hit.value / 1000.0 : hit.value
-                if volts < 60 {
+            for key in ["VDDR", "B0AV"] {
+                if let raw = SMCReader.shared.plausibleNumber(for: key, in: 1...60_000),
+                   let volts = normalisedVoltage(raw) {
                     sample.electrical.voltage = volts
-                    sample.electrical.voltageSource = "SMC \(hit.key)"
+                    sample.electrical.voltageSource = "SMC \(key)"
+                    break
                 }
             }
         }
 
-        // Wattage: V(mV) × A(mA) / 1e6 sesuai referensi BatteryLenovoAssistent.
-        // Fallback: SMC PDTR (adapter power) / PPBR (battery power), lalu watt
-        // dari IOPSCopyExternalPowerAdapterDetails(). Tidak ada angka rekaan.
+        // Wattage: saat AC utamakan daya adapter (SMC PDTR/WDCR atau IOPS
+        // adapter details) sebelum menghitung V × A. Fallback terakhir PPBR
+        // (battery power). Tidak ada angka rekaan.
+        if sample.source == .ac {
+            if let hit = SMCReader.shared.firstPlausibleNumber(for: ["PDTR", "WDCR"], in: 1...500) {
+                sample.electrical.power = hit.value
+                sample.electrical.powerSourceName = "SMC \(hit.key)"
+            } else if let details = IOPSCopyExternalPowerAdapterDetails()?.takeRetainedValue() as? [String: Any],
+                      let watts = validInt(details[kIOPSPowerAdapterWattsKey as String], in: 1...500) {
+                sample.electrical.power = Double(watts)
+                sample.electrical.powerSourceName = "IOPS adapter watts"
+            }
+        }
         if sample.electrical.power == nil,
            let v = sample.electrical.voltage, let a = sample.electrical.current {
             sample.electrical.power = abs(v * a)
             sample.electrical.powerSourceName = "computed V × A"
         }
-        if sample.electrical.power == nil {
-            if sample.source == .ac,
-               let hit = SMCReader.shared.firstPlausibleNumber(for: ["PDTR", "WDCR"], in: 1...500) {
-                sample.electrical.power = hit.value
-                sample.electrical.powerSourceName = "SMC \(hit.key)"
-            } else if let hit = SMCReader.shared.firstPlausibleNumber(for: ["PPBR"], in: 1...500) {
-                sample.electrical.power = hit.value
-                sample.electrical.powerSourceName = "SMC \(hit.key)"
-            }
-        }
-        if sample.electrical.power == nil, sample.source == .ac,
-           let details = IOPSCopyExternalPowerAdapterDetails()?.takeRetainedValue() as? [String: Any],
-           let watts = validInt(details[kIOPSPowerAdapterWattsKey as String], in: 1...500) {
-            sample.electrical.power = Double(watts)
-            sample.electrical.powerSourceName = "IOPS adapter watts"
+        if sample.electrical.power == nil,
+           let hit = SMCReader.shared.firstPlausibleNumber(for: ["PPBR"], in: 1...500) {
+            sample.electrical.power = hit.value
+            sample.electrical.powerSourceName = "SMC \(hit.key)"
         }
 
         if sample.electrical.voltage == nil {
@@ -157,6 +162,22 @@ enum PowerSourceReader {
         sample.diagnostics.append("IOKit is unavailable in this build.")
         #endif
         return sample
+    }
+
+    // MARK: - SMC value normalisation
+
+    /// Key SMC bisa melaporkan volt atau milivolt; normalisasi lalu validasi.
+    private static func normalisedVoltage(_ raw: Double) -> Double? {
+        let volts = raw > 60 ? raw / 1000.0 : raw
+        guard (0.5...60).contains(volts) else { return nil }
+        return volts
+    }
+
+    /// Key SMC bisa melaporkan ampere atau miliampere; normalisasi lalu validasi.
+    private static func normalisedCurrent(_ raw: Double) -> Double? {
+        let amps = abs(raw) > 20 ? raw / 1000.0 : raw
+        guard abs(amps) < 20 else { return nil }
+        return amps
     }
 
     // MARK: - Dictionary helpers

@@ -59,9 +59,12 @@ final class ThresholdController: ObservableObject {
             lastResult = ThresholdOperationResult(success: false, message: "Tidak ada adapter dipilih.")
             return
         }
-        let result = await adapter.write(start: startPercent, stop: stopPercent, preferences: preferences)
+        // Snapshot di main actor: adapter berjalan di background dan tidak boleh
+        // membaca PreferencesStore (ObservableObject) dari thread lain.
+        let context = ThresholdWriteContext(preferences: preferences)
+        let result = await adapter.write(start: startPercent, stop: stopPercent, context: context)
         var confirmed: ThresholdConfiguration?
-        if result.success, let readBack = await adapter.read(preferences: preferences) {
+        if result.success, let readBack = await adapter.read() {
             confirmed = readBack
         }
         lastResult = result
@@ -73,8 +76,13 @@ final class ThresholdController: ObservableObject {
     }
 
     /// Apakah timer/observer charger boleh menulis ulang threshold.
+    /// `thresholdEnabled` wajib dicek: tanpa itu timer tetap menulis ke
+    /// hardware tiap interval walau user sudah mematikan batas cas.
     var canAutoReapply: Bool {
-        selectedAdapterID == "thinkVPC" && preferences.thresholdAutoReapply && !isApplying
+        selectedAdapterID == "thinkVPC"
+            && preferences.thresholdAutoReapply
+            && preferences.thresholdEnabled
+            && !isApplying
     }
 
     /// Reapply periodik / setelah charger dicolok. Tidak menyentuh UI state,
@@ -89,9 +97,9 @@ final class ThresholdController: ObservableObject {
         guard !isReapplying, canAutoReapply, let adapter = selectedAdapter else { return }
         isReapplying = true
         defer { isReapplying = false }
-        let prefs = preferences
+        let context = ThresholdWriteContext(preferences: preferences)
         await Task.detached(priority: .utility) {
-            _ = await adapter.write(start: start, stop: stop, preferences: prefs)
+            _ = await adapter.write(start: start, stop: stop, context: context)
         }.value
     }
 
@@ -101,7 +109,7 @@ final class ThresholdController: ObservableObject {
             lastResult = ThresholdOperationResult(success: false, message: "Tidak ada adapter dipilih.")
             return
         }
-        if let config = await adapter.read(preferences: preferences) {
+        if let config = await adapter.read() {
             confirmedConfiguration = config
             lastResult = ThresholdOperationResult(
                 success: true, verified: config.confirmedByAdapter,
@@ -110,7 +118,7 @@ final class ThresholdController: ObservableObject {
             )
             return
         }
-        if let description = await adapter.statusDescription(preferences: preferences) {
+        if let description = await adapter.statusDescription() {
             lastResult = ThresholdOperationResult(
                 success: true,
                 message: "Status adapter terbaca (bukan konfirmasi persentase).",

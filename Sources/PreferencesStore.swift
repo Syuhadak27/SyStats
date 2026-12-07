@@ -128,8 +128,11 @@ final class PreferencesStore: ObservableObject {
         menuBarItemsAreCustom = false
     }
 
-    /// Tandai bahwa user mengubah daftar item secara manual.
+    /// Tandai bahwa user mengubah daftar item secara manual. Tidak mem-publish
+    /// ulang bila sudah true: Combine tetap mengirim event untuk nilai yang
+    /// sama, dan itu memicu render ulang seluruh halaman per ketikan.
     func markMenuBarItemsCustom() {
+        guard !menuBarItemsAreCustom else { return }
         menuBarItemsAreCustom = true
     }
 

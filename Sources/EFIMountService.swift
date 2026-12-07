@@ -96,7 +96,8 @@ enum EFIMountService {
         // yang masuk ke shell AppleScript.
         let script = "do shell script \"\(diskutil) mount readOnly \(identifier)\" with administrator privileges"
         do {
-            _ = try run(osascript, arguments: ["-e", script])
+            // Prompt administrator bisa menunggu user mengetik password.
+            _ = try run(osascript, arguments: ["-e", script], timeout: 180)
         } catch let error as RunError {
             let message = error.stderr.isEmpty ? error.stdout : error.stderr
             if error.status == 1,
@@ -125,8 +126,11 @@ enum EFIMountService {
 
     /// Menjalankan executable tanpa shell. Non-zero exit selalu dilempar
     /// beserta stderr supaya UI bisa menampilkan penyebab sebenarnya.
+    ///
+    /// Pipe dibaca sambil proses berjalan: `waitUntilExit()` dulu lalu baca
+    /// pipe bisa deadlock bila output anak melebihi buffer pipe (~64 KB).
     @discardableResult
-    private static func run(_ executable: String, arguments: [String]) throws -> Data {
+    private static func run(_ executable: String, arguments: [String], timeout: TimeInterval = 30) throws -> Data {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
@@ -135,10 +139,40 @@ enum EFIMountService {
         process.standardOutput = stdout
         process.standardError = stderr
         try process.run()
-        process.waitUntilExit()
 
-        let output = stdout.fileHandleForReading.readDataToEndOfFile()
-        let errorOutput = stderr.fileHandleForReading.readDataToEndOfFile()
+        let outBox = LockedDataBuffer()
+        let errBox = LockedDataBuffer()
+        let group = DispatchGroup()
+        group.enter()
+        DispatchQueue.global(qos: .utility).async {
+            outBox.append(stdout.fileHandleForReading.readDataToEndOfFile())
+            group.leave()
+        }
+        group.enter()
+        DispatchQueue.global(qos: .utility).async {
+            errBox.append(stderr.fileHandleForReading.readDataToEndOfFile())
+            group.leave()
+        }
+
+        var timedOut = false
+        if group.wait(timeout: .now() + timeout) == .timedOut {
+            timedOut = true
+            process.terminate()
+        }
+        process.waitUntilExit()
+        if timedOut {
+            _ = group.wait(timeout: .now() + 5)
+        }
+
+        let output = outBox.value
+        let errorOutput = errBox.value
+        if timedOut {
+            throw RunError(
+                status: -1,
+                stderr: "Command timed out after \(Int(timeout))s: \(executable)",
+                stdout: ""
+            )
+        }
         guard process.terminationStatus == 0 else {
             throw RunError(
                 status: process.terminationStatus,
@@ -149,5 +183,23 @@ enum EFIMountService {
             )
         }
         return output
+    }
+}
+
+/// Penampung data dari thread pembaca pipe.
+private final class LockedDataBuffer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage = Data()
+
+    func append(_ data: Data) {
+        lock.lock()
+        defer { lock.unlock() }
+        storage.append(data)
+    }
+
+    var value: Data {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage
     }
 }
