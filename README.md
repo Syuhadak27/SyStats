@@ -89,7 +89,7 @@ Pemeriksaan hanya membaca file. Tabel ACPI, method terkait baterai/EC/thermal/fa
 
 ### Adapter threshold
 
-- **YogaSMC/ThinkVPC** menulis properti `setCMstart` dan `setCMstop` yang diteruskan ke method ACPI `BCCS`/`BCSS`.
+- **YogaSMC/ThinkVPC** menulis properti `setCMstart` dan `setCMstop` yang diteruskan ke method ACPI `BCCS`/`BCSS`, lalu memverifikasi hasilnya dengan membaca ulang `BCTG`/`BCSG` dari `BAT_PRIMARY`/`BAT_SECONDARY`.
 - **Direct EC** menggunakan `YogaSMCUserClient` untuk `WE1B`/`RE1B`. Offset harus diisi manual dan diverifikasi oleh pengguna; fitur ini default nonaktif.
 - **VirtualSMC** bersifat read-only dan tidak mengklaim write.
 - **External helper** menjalankan executable yang ditentukan pengguna dengan argumen Start dan Stop.
