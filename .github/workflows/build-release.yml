@@ -203,6 +203,13 @@ jobs:
           PUBDATE="$(date -u '+%a, %d %b %Y %H:%M:%S +0000')"
           URL="https://github.com/${REPO}/releases/download/${TAG}/SyStats-${TAG}.zip"
 
+          # Jangan edit appcast.xml dari checkout tag: tag bisa tertinggal dari
+          # main sehingga commit appcast tidak fast-forward dan push ditolak.
+          # Mulai selalu dari main terbaru; release/ dan build/ tidak terpengaruh
+          # karena tidak di-track git.
+          git fetch origin main
+          git checkout -B appcast-update origin/main
+
           echo "==> Tulis item appcast untuk ${VERSION} (build ${BUILD_NUMBER}, ${LENGTH} bytes)"
           python3 - "$VERSION" "$BUILD_NUMBER" "$PUBDATE" "$URL" "$SIGNATURE" "$LENGTH" <<'PY'
           import sys, re, xml.etree.ElementTree as ET
@@ -247,5 +254,15 @@ jobs:
             echo "appcast.xml sudah up to date."
           else
             git commit -m "chore: update appcast.xml for ${TAG} [skip ci]"
-            git push origin HEAD:main
+            # Retry bila main bergerak lagi di antara fetch dan push.
+            for attempt in 1 2 3; do
+              if git push origin HEAD:main; then
+                exit 0
+              fi
+              echo "Push ditolak, rebase ke main terbaru (percobaan ${attempt})..."
+              git fetch origin main
+              git rebase origin/main || { git rebase --abort; exit 1; }
+            done
+            echo "::error::Gagal push appcast.xml ke main setelah 3 percobaan."
+            exit 1
           fi
