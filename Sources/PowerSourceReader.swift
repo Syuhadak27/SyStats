@@ -96,22 +96,28 @@ enum PowerSourceReader {
         // normalisasi dilakukan SETELAH range check (dulu cabang /1000 tidak
         // pernah tercapai karena range 1...60 sudah menolak nilai mV).
         if sample.source == .ac {
-            // Saat AC, nilai charger/adapter diprioritaskan di atas V/A baterai
-            // dari IOPowerSources/AppleSmartBattery.
-            for key in ["VDCR", "DG0R", "BG0R", "B0AV", "VDDR"] {
-                if let raw = SMCReader.shared.plausibleNumber(for: key, in: 1...60_000),
-                   let volts = normalisedVoltage(raw) {
-                    sample.electrical.voltage = volts
-                    sample.electrical.voltageSource = "SMC \(key)"
-                    break
+            // SMC hanya mengisi nilai yang belum ada. Pembacaan live dari
+            // IOPowerSources/AppleSmartBattery lebih dipercaya karena key
+            // charger SMC sering berisi rating adapter (konstan), bukan
+            // konsumsi aktual.
+            if sample.electrical.voltage == nil {
+                for key in ["VDCR", "DG0R", "BG0R", "B0AV", "VDDR"] {
+                    if let raw = SMCReader.shared.plausibleNumber(for: key, in: 1...60_000),
+                       let volts = normalisedVoltage(raw) {
+                        sample.electrical.voltage = volts
+                        sample.electrical.voltageSource = "SMC \(key)"
+                        break
+                    }
                 }
             }
-            for key in ["IDCR", "IB0R", "IB1R", "ID0R", "B0AC"] {
-                if let raw = SMCReader.shared.plausibleNumber(for: key, in: 0.001...20_000),
-                   let amps = normalisedCurrent(raw) {
-                    sample.electrical.current = amps
-                    sample.electrical.currentSource = "SMC \(key)"
-                    break
+            if sample.electrical.current == nil {
+                for key in ["IDCR", "IB0R", "IB1R", "ID0R", "B0AC"] {
+                    if let raw = SMCReader.shared.plausibleNumber(for: key, in: 0.001...20_000),
+                       let amps = normalisedCurrent(raw) {
+                        sample.electrical.current = amps
+                        sample.electrical.currentSource = "SMC \(key)"
+                        break
+                    }
                 }
             }
         } else if sample.source == .battery, sample.electrical.voltage == nil {
@@ -125,21 +131,11 @@ enum PowerSourceReader {
             }
         }
 
-        // Wattage: saat AC utamakan daya adapter (SMC PDTR/WDCR atau IOPS
-        // adapter details) sebelum menghitung V × A. Fallback terakhir PPBR
-        // (battery power). Tidak ada angka rekaan.
-        if sample.source == .ac {
-            if let hit = SMCReader.shared.firstPlausibleNumber(for: ["PDTR", "WDCR"], in: 1...500) {
-                sample.electrical.power = hit.value
-                sample.electrical.powerSourceName = "SMC \(hit.key)"
-            } else if let details = IOPSCopyExternalPowerAdapterDetails()?.takeRetainedValue() as? [String: Any],
-                      let watts = validInt(details[kIOPSPowerAdapterWattsKey as String], in: 1...500) {
-                sample.electrical.power = Double(watts)
-                sample.electrical.powerSourceName = "IOPS adapter watts"
-            }
-        }
-        if sample.electrical.power == nil,
-           let v = sample.electrical.voltage, let a = sample.electrical.current {
+        // Wattage: selalu utamakan V × A dari pembacaan live yang sama.
+        // PDTR (DC-in) dan watt rating adapter SENGAJA tidak dipakai karena
+        // nilainya bisa konstan (rating adapter), sehingga watt tampak selalu
+        // 60 W. PPBR (battery power SMC) hanya fallback bila V/A tidak terbaca.
+        if let v = sample.electrical.voltage, let a = sample.electrical.current {
             sample.electrical.power = abs(v * a)
             sample.electrical.powerSourceName = "computed V × A"
         }
@@ -156,7 +152,7 @@ enum PowerSourceReader {
             sample.diagnostics.append("Current: IOPowerSources / AppleSmartBattery / SMC Kandidat tidak terbaca.")
         }
         if sample.electrical.power == nil {
-            sample.diagnostics.append("Wattage: tidak bisa dihitung (V atau A kosong) dan SMC PDTR/PPBR + adapter watts tidak terbaca.")
+            sample.diagnostics.append("Wattage: tidak bisa dihitung (V atau A kosong) dan SMC PPBR tidak terbaca.")
         }
         #else
         sample.diagnostics.append("IOKit is unavailable in this build.")

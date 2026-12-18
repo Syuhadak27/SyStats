@@ -74,7 +74,7 @@ Tab **Menu Bar** menyediakan preset (Automatic, Always AC, Always Battery), daft
 |---|---|---|
 | Kapasitas baterai | `IOPowerSources` | Sumber yang sama dengan ikon baterai macOS |
 | Tegangan dan arus | `kIOPSVoltageKey`, `kIOPSCurrentKey`, lalu `AppleSmartBattery` | Fallback SMC digunakan bila keduanya tidak tersedia |
-| Daya | `V × \|A\|`, atau SMC/adapter watt | Daya baterai, bukan konsumsi sistem |
+| Daya | `V × \|A\|`, fallback SMC `PPBR` | Daya baterai, bukan konsumsi sistem; rating adapter tidak dipakai |
 | CPU | `host_statistics(HOST_CPU_LOAD_INFO)` | Dihitung dari selisih antar sampling |
 | RAM | `host_statistics64(HOST_VM_INFO64)` | Perkiraan memori terpakai |
 | Kipas dan suhu | SMC `F0Ac`, `TC0D`, `TC0P`, `TN0P` | Bergantung pada kext yang aktif |
