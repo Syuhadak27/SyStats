@@ -12,7 +12,11 @@
   
   
   
+  
+  
   <channel>
+    
+    
     
     
     
@@ -38,7 +42,11 @@
     
     
     
+    
+    
     <link>https://github.com/Syuhadak27/SyStats/releases</link>
+    
+    
     
     
     
@@ -64,6 +72,8 @@
     
     
     
+    
+    
     <language>en</language>
     
     
@@ -77,27 +87,56 @@
     
     
     
+    
+    
     <item>
-      <title>Version 1.5.0</title>
-      <pubDate>Mon, 07 Dec 2026 02:11:45 +0000</pubDate>
-      <enclosure url="https://github.com/Syuhadak27/SyStats/releases/download/v1.5.0/SyStats-v1.5.0.zip" sparkle:version="12" sparkle:shortVersionString="1.5.0" sparkle:edSignature="XP4hpdZyvJ4vAX2JyfC9sthZHWNFwhCSxgMaCmq2aRZKAyNwx+CfFG3UBzU9aZjscIzXErTI1PlfDBzJLVCCBw==" type="application/octet-stream" length="4474467"/>
+      <title>Version 1.5.1</title>
+      <pubDate>Fri, 18 Dec 2026 22:49:09 +0000</pubDate>
+      <enclosure url="https://github.com/Syuhadak27/SyStats/releases/download/v1.5.1/SyStats-v1.5.1.zip" sparkle:version="13" sparkle:shortVersionString="1.5.1" sparkle:edSignature="HbtI5H7RdYVGza1YLHypa/YInUn9Gu2+q7tQxLAGhsDSYG0E6kHhwR4SfxqdRpyfcUiKzgaiTuEoGDHdq1ACDA==" type="application/octet-stream" length="4480952"/>
     </item>
     <item>
+      
+      
+      <title>Version 1.5.0</title>
+      
+      
+      <pubDate>Mon, 07 Dec 2026 02:11:45 +0000</pubDate>
+      
+      
+      <enclosure url="https://github.com/Syuhadak27/SyStats/releases/download/v1.5.0/SyStats-v1.5.0.zip" sparkle:version="12" sparkle:shortVersionString="1.5.0" sparkle:edSignature="XP4hpdZyvJ4vAX2JyfC9sthZHWNFwhCSxgMaCmq2aRZKAyNwx+CfFG3UBzU9aZjscIzXErTI1PlfDBzJLVCCBw==" type="application/octet-stream" length="4474467"/>
+      
+    
+    </item>
+    
+    
+    <item>
+      
+      
       
       
       <title>Version 1.4.1</title>
       
       
+      
+      
       <pubDate>Mon, 07 Dec 2026 00:56:20 +0000</pubDate>
+      
+      
       
       
       <enclosure url="https://github.com/Syuhadak27/SyStats/releases/download/v1.4.1/SyStats-v1.4.1.zip" sparkle:version="11" sparkle:shortVersionString="1.4.1" sparkle:edSignature="ghzzBBzm+iywFOQE0bJRPDMTW+w7Sc4QO4OCqZqu09i/pH/EiQ7J5APpnBDDoKHekua1N0z2jbPEDDjPoH/+Bw==" type="application/octet-stream" length="4470418"/>
       
+      
+    
     
     </item>
     
     
+    
+    
     <item>
+      
+      
       
       
       
@@ -107,7 +146,11 @@
       
       
       
+      
+      
       <pubDate>Sun, 06 Dec 2026 23:25:42 +0000</pubDate>
+      
+      
       
       
       
@@ -115,6 +158,8 @@
       <enclosure url="https://github.com/Syuhadak27/SyStats/releases/download/v1.4.0/SyStats-v1.4.0.zip" sparkle:version="10" sparkle:shortVersionString="1.4.0" sparkle:edSignature="Uhx+sRpx1bZh3NY7fijyYt/pRXdbcTCwK81lsayx416pRPjB/GcazSdmn29iT3pCqfgD2FWUopC5VsliWUxkAg==" type="application/octet-stream" length="4446847"/>
       
       
+      
+    
     
     
     </item>
@@ -122,7 +167,11 @@
     
     
     
+    
+    
     <item>
+      
+      
       
       
       
@@ -136,7 +185,11 @@
       
       
       
+      
+      
       <pubDate>Sat, 28 Nov 2026 06:59:41 +0000</pubDate>
+      
+      
       
       
       
@@ -147,6 +200,8 @@
       
       
       
+      
+    
     
     
     
@@ -157,7 +212,11 @@
     
     
     
+    
+    
     <item>
+      
+      
       
       
       
@@ -175,7 +234,11 @@
       
       
       
+      
+      
       <pubDate>Sat, 28 Nov 2026 00:13:57 +0000</pubDate>
+      
+      
       
       
       
@@ -189,6 +252,8 @@
       
       
       
+      
+    
     
     
     
@@ -202,7 +267,11 @@
     
     
     
+    
+    
     <item>
+      
+      
       
       
       
@@ -224,7 +293,11 @@
       
       
       
+      
+      
       <pubDate>Fri, 27 Nov 2026 23:57:20 +0000</pubDate>
+      
+      
       
       
       
@@ -241,6 +314,8 @@
       
       
       
+      
+    
     
     
     
@@ -257,7 +332,11 @@
     
     
     
+    
+    
     <item>
+      
+      
       
       
       
@@ -283,7 +362,11 @@
       
       
       
+      
+      
       <pubDate>Fri, 27 Nov 2026 23:21:36 +0000</pubDate>
+      
+      
       
       
       
@@ -303,6 +386,8 @@
       
       
       
+      
+    
     
     
     
@@ -322,7 +407,11 @@
     
     
     
+    
+    
     <item>
+      
+      
       
       
       
@@ -348,7 +437,11 @@
       
       
       
+      
+      
       <pubDate>Sat, 28 Nov 2026 00:00:00 +0000</pubDate>
+      
+      
       
       
       
@@ -368,6 +461,8 @@
       
       
       
+      
+    
     
     
     
@@ -375,6 +470,8 @@
     
     
     </item>
+    
+    
     
     
     
@@ -400,7 +497,11 @@
       
       
       
+      
+      
       <title>Version 1.1.0</title>
+      
+      
       
       
       
@@ -426,6 +527,8 @@
       
       
       
+      
+      
       <enclosure url="https://github.com/Syuhadak27/SyStats/releases/download/v1.1.0/SyStats-v1.1.0.zip" sparkle:version="1" sparkle:shortVersionString="1.1.0" sparkle:edSignature="1/tksSRFGVHVivPDuVy3XP6eW26oC5zBLg3wdMDNeRi0kX+/U/aXZ4XBU87dbBgAIsBpq8t/DRjFMZSTvqgoCw==" type="application/octet-stream" length="3510935"/>
       
       
@@ -433,6 +536,8 @@
       
       
       
+      
+    
     
     
     
@@ -446,6 +551,8 @@
     
     
     
+    
+  
   
   
   
@@ -459,6 +566,8 @@
   
   
   
+  
+
 
 
 
